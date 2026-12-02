@@ -155,9 +155,12 @@ footer p{margin:0 0 .6rem}
   .qs,.ax{font-size:14px}
 }
 @media print{
+  @page{margin:15mm}
   body{padding:0}
   .bar,.tools,.no-print{display:none}
   .card{break-inside:avoid-page}
+  details>summary{list-style:none}
+  details>summary::-webkit-details-marker{display:none}
 }
 </style>
 <style>
@@ -330,10 +333,11 @@ td.code{white-space:nowrap;font-variant-numeric:tabular-nums}
 <section class="card no-print">
   <p class="step">Keep your result</p>
   <h2>Copy or change</h2>
-  <p class="note">Your answers stay in this browser on this device, and nothing is sent anywhere. To keep the result or pass it on, copy it as text for an email or a document, or as rows to paste into a spreadsheet.</p>
+  <p class="note">Your answers stay in this browser on this device, and nothing is sent anywhere. To keep the result or pass it on, copy it as text for an email or a document, copy it as rows to paste into a spreadsheet, or save the page as a PDF.</p>
   <div class="tools">
     <button type="button" id="copy-summary">Copy result as text</button>
     <button type="button" id="copy-rows">Copy as spreadsheet rows</button>
+    <button type="button" id="save-pdf">Save as PDF</button>
     <button type="button" class="quiet" id="change">Change your answers</button>
   </div>
   <p class="status" id="status" role="status" aria-live="polite"></p>
@@ -1398,6 +1402,27 @@ $("settle").addEventListener("click",e=>{
 });
 $("copy-summary").addEventListener("click",()=>copy(summaryText(),"Result copied as text."));
 $("copy-rows").addEventListener("click",()=>copy(spreadsheetRows(),"Rows copied. Paste them into the first cell of an empty sheet."));
+  // Save as PDF: the browser's print window, where "Save as PDF" is chosen as the printer.
+// The explanations are opened for printing and closed again afterwards (also for Ctrl+P).
+let shut=[];
+window.addEventListener("beforeprint",()=>{
+  shut=[...document.querySelectorAll("#view-result details:not([open])")];
+  shut.forEach(d=>d.open=true);
+});
+window.addEventListener("afterprint",()=>{shut.forEach(d=>d.open=false);shut=[]});
+$("save-pdf").addEventListener("click",()=>{
+  let opened=false;
+  const mark=()=>{opened=true};
+  window.addEventListener("beforeprint",mark,{once:true});
+  $("copy-box").hidden=true;
+  $("status").textContent="In the print window, choose Save as PDF as the printer.";
+  try{window.print()}catch(e){}
+  setTimeout(()=>{
+    window.removeEventListener("beforeprint",mark);
+    // Some embedded pages may not open a print window; then point to the keyboard shortcut.
+    $("status").textContent=opened?"":"The print window did not open here. Press Ctrl+P, or Cmd+P on a Mac, and choose Save as PDF as the printer.";
+  },800);
+});
 
 // Answers come back from a draft kept in this browser, or from the page's own state on an update.
 function start(data){

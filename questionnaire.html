@@ -212,7 +212,7 @@ td.code{white-space:nowrap;font-variant-numeric:tabular-nums}
 <form id="form" novalidate></form>
 
 <section class="card end">
-  <p>When every question has an answer, the result takes the place of the questions on this page. You can go back from there to change any answer.</p>
+  <p>The result takes the place of the questions on this page. A question you leave unanswered counts as &ldquo;I am not sure / not decided yet&rdquo;. You can go back from there to change any answer.</p>
   <div class="tools">
     <button type="button" class="primary" id="submit-end">See the result</button>
     <button type="button" class="quiet" id="clear">Clear all answers</button>
@@ -686,12 +686,12 @@ function approachName(ap) {
   return cap(AREA[ap.a]) + ", " + GOV_SHORT[ap.g];
 }
 
-// The version of the contingency factors block that Q7 selects: "intra", "inter" or null (skipped).
+// The version of the contingency factors block: "inter" when Q7 says across organizations, otherwise "intra" (also while Q7 is open).
 function variantOf(ans) {
   const a = ans.q7;
-  if (!a || !a.sel.length) return null;
+  if (!a || !a.sel.length) return "intra";
   const o = questionById("q7").opts[a.sel[0]];
-  return o.ns ? null : o.code < 0 ? "intra" : "inter";
+  return !o.ns && o.code > 0 ? "inter" : "intra";
 }
 
 // The text, options and short label of a question in the version shown to the respondent.
@@ -705,7 +705,7 @@ function isAnswered(q, a) {
   return !!a && (a.sel.length > 0 || (a.other !== null && a.other.trim() !== ""));
 }
 
-// The questions the respondent is asked: the contingency factors only once Q7 selects a version.
+// The questions the respondent is asked: all 23, with the contingency factors in the version Q7 selects.
 function askedQuestions(ans) {
   const v = variantOf(ans);
   return QUESTIONS.filter(q => q.block !== "cx" || v !== null);
@@ -788,13 +788,13 @@ function evaluate(ans) {
   const q7 = reading(ans, "q7");
   const area = {q7: q7, col: q7.code, open: q7.code === null};
 
-  // Governance mode: the reported arrangement (Q21, Q22) first ...
+  // Governance mode: the reported governance mode (Q21, Q22) first ...
   const q21 = reading(ans, "q21"), q22 = reading(ans, "q22");
   const arrItems = [q21, q22].filter(r => r.code !== null);
   const arrangement = average(arrItems);
 
-  // ... and the contingency fit (Q10 to Q13) only where the arrangement leaves it open.
-  // The factors are not asked when Q7 is open.
+  // ... and the fitting governance mode (Q10 to Q13) only where Q21 and Q22 leave it open.
+  // While Q7 is open, the factors are asked about the respondent's own organization.
   const factors = QUESTIONS.filter(q => q.role === "fit").map(q => reading(ans, q.id, variant));
   const asked = variant !== null;
   const fitItems = asked ? factors.filter(r => r.code !== null) : [];
@@ -886,7 +886,7 @@ function questionHTML(q,v){
   const w=view(q,v);
   const hint=(q.multi?"Tick all that apply":"One answer")+(q.other?", or write in another":"");
   let h=`<fieldset class="q" id="${q.id}"><legend><span class="qn">Q${q.n}</span> ${esc(w.text)}</legend>`+
-     `<p class="hint">${hint}<span class="need"> &middot; an answer is needed</span></p><div class="opts">`;
+     `<p class="hint">${hint}<span class="need"> &middot; not answered</span></p><div class="opts">`;
   w.opts.forEach((o,i)=>{
     if(o.ns&&q.other)h+=otherHTML(q);
     h+=optionHTML(q,o,i);
@@ -964,7 +964,7 @@ function refresh(){
   const ans=readAll();
   const asked=askedQuestions(ans);
   const n=asked.filter(q=>isAnswered(q,ans[q.id])).length;
-  const total=ans.q7?asked.length:QUESTIONS.length;   // 23 until Q7 skips Section 3
+  const total=asked.length;
   $("count").textContent=`${n} of ${total} answered`;
   $("fill").style.width=(n/total*100).toFixed(1)+"%";
   asked.forEach(q=>{if(isAnswered(q,ans[q.id]))$(q.id).classList.remove("missing")});
@@ -1003,18 +1003,20 @@ function exclusive(q,t){
   });
 }
 
+// A question left unanswered counts as "I am not sure / not decided yet". The first click names
+// the unanswered questions and marks them; the next click shows the result.
+let warned=false;
 function submit(){
   const ans=refresh();
   const missing=askedQuestions(ans).filter(q=>!isAnswered(q,ans[q.id]));
-  if(missing.length){
+  if(missing.length&&!warned){
+    warned=true;
     missing.forEach(q=>$(q.id).classList.add("missing"));
-    const list=missing.map(q=>"Q"+q.n).join(", ");
-    $("msg").textContent=(missing.length===1?"One question still needs an answer: ":missing.length+" questions still need an answer: ")+list+
-      ". Where the answer is not known, choose “I am not sure / not decided yet”.";
-    const first=$(missing[0].id);
-    first.scrollIntoView({behavior:"smooth",block:"start"});
-    const target=missing[0].other&&inputs(missing[0]).find(i=>i.value==="o"&&i.checked)?otherBox(missing[0]):inputs(missing[0])[0];
-    target.focus({preventScroll:true});
+    const one=missing.length===1;
+    $("msg").textContent=joinAnd(missing.map(q=>"Q"+q.n))+(one?" is not answered. It counts":" are not answered. They count")+
+      " as “I am not sure / not decided yet”. Choose “See the result” again to continue, or answer "+(one?"it":"them")+" first.";
+    $("msg").scrollIntoView({behavior:"smooth",block:"center"});
+    $("submit-end").focus({preventScroll:true});
     return;
   }
   $("msg").textContent="";
@@ -1025,6 +1027,7 @@ function submit(){
 }
 
 function clearAll(){
+  warned=false;
   fillAll({});
   QUESTIONS.filter(shown).forEach(q=>$(q.id).classList.remove("missing","go"));
   save(KEY,null);
@@ -1080,6 +1083,7 @@ const EX1=answersFrom(EX1_SPEC);
 const isExample=a=>encode(a)===encode(EX1);
 
 function fillExample(){
+  warned=false;
   fillAll(EX1);
   QUESTIONS.filter(shown).forEach(q=>$(q.id).classList.remove("missing","go"));
   $("ex-ask").hidden=true;
@@ -1209,7 +1213,7 @@ function areaText(){
     return t;
   }
   return (a.q7.state==="ns"?"Q7 was answered “I am not sure / not decided yet”":"Q7 was not answered")+
-    ", so this stays open and a ranking is given for each case. The questions about the organizations taking part (Q10 to Q13) were not asked, because Q7 decides which version of them applies.";
+    ", so this stays open and a ranking is given for each case. The questions about the organizations taking part (Q10 to Q13) were asked about your own organization.";
 }
 
 const row=(r,label)=>`<tr><td>${qref(r.q)}${esc(label)}</td><td>${esc(r.text)}</td><td class="code">${pointsTo(r.code)}</td></tr>`;
@@ -1432,7 +1436,7 @@ function start(data){
   fillAll(d);
   const now=refresh();
   if(restored&&Object.keys(d).length)$("restored").hidden=false;
-  if(v==="result"&&askedQuestions(now).every(q=>isAnswered(q,now[q.id]))){renderResult(now);show("result")}
+  if(v==="result"&&Object.keys(now).length){renderResult(now);show("result")}
   else show("form");
 }
 
